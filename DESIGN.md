@@ -362,6 +362,44 @@ increasingly rich stereo samples as he pulls ahead.
   fords by the plain sustained lean. Kernagh, while frozen solid by the
   icewand, can be shoved the same way: he slides ahead of the shover until
   he thaws.
+
+### The river gives way; the axe (2026-12-05)
+
+- **Water has depth.** Every water tile carries a hidden depth: its distance
+  from the nearest bank, capped at 3 (bank-side water is 1; GLEN's main
+  channel reaches 2 mid-stream). Shoving a stone into water (any draggable
+  but the pushstone, which keeps its own ford) spends it: a tile of depth
+  *d* swallows *d*−1 stones unseen, and the next one breaks the surface and
+  becomes causeway (`PATH`). Hauling can't do it — a hauled stone follows
+  the wizard, and the wizard can't walk backwards into the river.
+- **The river keeps its area.** Each tile turned to ground floods one soft
+  bank tile (grass, earth, reed) 2–5 tiles of flow *upstream* of the fill:
+  narrow it here, it widens just before. A fill that closes the channel
+  outright — a dam — floods two more, as a pool. "Upstream" comes from a
+  flow field: distance through the water from each body's easternmost tile,
+  taken as its mouth. A flood never lands beside ground already won from
+  the river, under a wizard or a shard, in a home screen, or anywhere that
+  would strand a POI. Once dammed, the water above is its own body and no
+  longer answers to fills below.
+- **The axe.** One game in three (seeded per map and visit, like the
+  pushstone) there is an axe in a stump at the edge of a wood. Lean on the
+  stump to take it; it replaces the wand until the village pedestal or a
+  derez sends it back to its stump. A swing reaches 2 tiles (`AXE_CFG.reach`;
+  1 is point-blank only, and wizards' bodies already keep ~1.4 tiles apart),
+  takes 2 hearts off Kernagh where a bolt takes 1, and fells a tree in 3
+  blows. It works on any tree outside the home screens — including the
+  border.
+- **Logs.** A felled tree is a log: solid, hauled and shoved like an
+  ordinary stone. In depth-1 water it wedges and becomes ground exactly as
+  a stone would (river backing up included). In deeper water it floats: one
+  log, one walkable tile of bridge, no effect on the river's course.
+- **Between games.** Sunk stones, stone causeways and every flooded bank are
+  permanent (`upgrade-riv-<map>`; the Void takes it with the rest). Wood is
+  rolled tile by tile when a game completes — each raft and each wooden
+  fill stays with probability 0.6 (`RIVER_CFG.woodKeep`). A felled tree is
+  not remembered; the wood grows back by the usual rules. Chaos maps keep
+  no river ledger.
+- Knobs: `window.__axe`, `window.__river`.
 - **The Void.** The arena border is only trees, and trees burn. If a border
   stump decays to earth between games, the world has a hole in it; stepping
   onto the outermost tile ring ends the game with the `void` screen: *you

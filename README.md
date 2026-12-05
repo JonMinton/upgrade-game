@@ -61,7 +61,9 @@ derezzed (3 hits) and you drop a tier, lose your shards, and respawn at the
 village; get derezzed at T0 and it's game over. Home screens (your village,
 Kernagh's keep) are combat-free. Shards regrow at shrines every ~13 s. Berries
 heal; the pedestal in your village swaps between firewand (harms) and icewand
-(freezes). The default map ("GLEN") is fixed across all games — learn it. Press
+(freezes). Stones can be hauled or shoved (hold fire plus the direction away from
+or into one), and shoved into the river to build a crossing; some games there
+is an axe to be found, which fells trees into logs that float. The default map ("GLEN") is fixed across all games — learn it. Press
 C on the title screen for **Chaos Mode**: a freshly generated valley every time
 (its seed is shown so you can share it); beating easy mode unlocks hard mode
 (H) and seeded chaos (S).

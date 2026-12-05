@@ -4,14 +4,15 @@ import {
   Game, Ent, Input, World, START_TIER, WIN_TIER, SHARDS_PER_UPGRADE, CHANNEL_TIME, FINAL_CHANNEL_TIME,
   FACING_VECS, TILE, SCR_W, SCR_H, inSafe, screenOf, clamp, WORLD_W, WORLD_H,
   FREEZE_TIME, STAGGER_TIME, WORLD_TW, WORLD_TH, Tl, PUSH_CFG, DMG_CFG, DRAGGABLE, Bolt,
-  DX4, DY4, TIERS, tierViewW,
+  DX4, DY4, TIERS, tierViewW, AXE_CFG,
 } from './defs';
+import { riverFor, sinkInto, River } from './river';
 import {
   sxInit, sxUpdate, sxWell, sxParry, sxBolt, sxDerez, sxRitual, sxBonus, sxDawdle, sxFirePressed, sxSink,
 } from './secrets';
 import { glenTiles, worldFromTiles, moveEnt, solidTile, blocksBolt, tileAt, pushSlide } from './map';
 import { ruleGenTiles } from './rulegen';
-import { evolveTo, placePushstone, visitCount, rngFor, applyDamage } from './evolve';
+import { evolveTo, placePushstone, placeAxe, visitCount, rngFor, applyDamage } from './evolve';
 import { updateRival } from './ai';
 import { sfx, setMusicTier, SfxName } from './audio';
 
@@ -37,9 +38,12 @@ export function newGame(difficulty: 'easy' | 'hard' = 'easy', chaosSeed: number 
   // their painted stones verbatim — hand-authored intent wins.
   let world: World;
   let mapName = 'GLEN';
+  let river: River | undefined;
   if (chaosSeed != null) {
     const t = ruleGenTiles(chaosSeed);
     placePushstone(t, rngFor('PUSH:CHAOS', chaosSeed));
+    placeAxe(t, rngFor('AXE:CHAOS', chaosSeed));
+    river = riverFor(t, null);
     world = worldFromTiles(t);
     mapName = 'CHAOS';
   } else {
@@ -48,15 +52,20 @@ export function newGame(difficulty: 'easy' | 'hard' = 'easy', chaosSeed: number 
       if (o) {
         const t = Uint8Array.from(JSON.parse(o) as number[]);
         mapName = (localStorage.getItem('upgrade-map-name') || 'CUSTOM').toUpperCase().slice(0, 6);
-        evolveTo(t, mapName, visitCount(mapName));
+        const n = visitCount(mapName);
+        evolveTo(t, mapName, n);
         applyDamage(t, mapName);
+        river = riverFor(t, mapName);
+        placeAxe(t, rngFor('AXE:' + mapName, n));
         world = worldFromTiles(t);
       } else {
         const t = glenTiles();
         const n = visitCount('GLEN');
         evolveTo(t, 'GLEN', n);
         applyDamage(t, 'GLEN');
+        river = riverFor(t, 'GLEN');
         placePushstone(t, rngFor('PUSH:GLEN', n));
+        placeAxe(t, rngFor('AXE:GLEN', n));
         world = worldFromTiles(t);
       }
     } catch {
@@ -72,6 +81,7 @@ export function newGame(difficulty: 'easy' | 'hard' = 'easy', chaosSeed: number 
     respawn: RESPAWN_EVERY,
     msg: '', msgUntil: 0,
     push: null, drag: null, burns: [], dmg: {},
+    river: river ?? riverFor(world.tiles, null), axeAt: world.tiles.indexOf(Tl.AXE), chops: {},
     ripple: -1, rippleFrom: START_TIER,
     ai: {
       state: 'forage', path: [], pathI: 0, repath: 0, lastX: 0, lastY: 0, stuck: 0,
@@ -134,6 +144,7 @@ export function finalScore(g: Game): number {
 
 function fire(g: Game, e: Ent, dx: number, dy: number): void {
   if (e.cool > 0 || inSafe(g.world, e.x, e.y)) return;
+  if (e.wand === 'axe') { swing(g, e, dx, dy); return; }
   e.cool = 1.0;
   const d = Math.hypot(dx, dy) || 1;
   g.bolts.push({
@@ -142,6 +153,56 @@ function fire(g: Game, e: Ent, dx: number, dy: number): void {
     life: BOLT_LIFE, fromRival: e.rival, tier: e.tier, kind: e.wand,
   });
   relSfx(g, 'zap', e.tier, e.x, e.y);
+}
+
+// --- The axe: no bolt, just reach. It bites Kernagh harder than any wand,
+// and a few blows will fell a tree into a log that hauls like a stone.
+function swing(g: Game, e: Ent, dx: number, dy: number): void {
+  const r = g.rival, C = AXE_CFG;
+  e.cool = C.cool;
+  g.fx.push({ x: e.x + dx * 8, y: e.y + dy * 8 - 3, t0: g.time, kind: 3 });
+  const along = (r.x - e.x) * dx + (r.y - e.y) * dy;
+  const across = Math.abs((r.x - e.x) * dy + (r.y - e.y) * dx);
+  if (along > 0 && along <= C.reach * TILE + 4 && across <= 7 && r.inv <= 0 && !inSafe(g.world, r.x, r.y)) {
+    r.hp -= C.damage;
+    r.channel = 0;
+    r.stun = Math.max(r.stun, STAGGER_TIME + 0.2);
+    r.inv = 0.8;
+    relSfx(g, 'hit', e.tier, r.x, r.y);
+    sfx('chop', e.tier, 0.8);
+    if (r.hp <= 0) derez(g, r);
+    return;
+  }
+  const tx0 = Math.floor(e.x / TILE), ty0 = Math.floor(e.y / TILE);
+  for (let k = 1; k <= C.reach; k++) {
+    const tx = tx0 + dx * k, ty = ty0 + dy * k;
+    const t = tileAt(g.world, tx, ty);
+    if (tx < 0 || ty < 0 || tx >= WORLD_TW || ty >= WORLD_TH) break;
+    if (t === Tl.TREE) {
+      const i = ty * WORLD_TW + tx, chops = g.chops ?? (g.chops = {});
+      chops[i] = (chops[i] ?? 0) + 1;
+      sfx('chop', e.tier);
+      if (chops[i] >= C.chops) {
+        delete chops[i];
+        g.world.tiles[i] = Tl.LOG;
+        g.fx.push({ x: tx * TILE + 4, y: ty * TILE + 4, t0: g.time, kind: 1 });
+        sfx('crack', e.tier, 0.8);
+        msg(g, 'TIMBER! THE LOG CAN BE HAULED');
+      }
+      return;
+    }
+    if (solidTile(g.world, tx, ty) && t !== Tl.WATER) break;
+  }
+  sfx('step', e.tier, 0.8);   // a swing at nothing
+}
+
+// The axe goes back where it was found: swapped away at the pedestal, or
+// dropped in a derez.
+function returnAxe(g: Game): void {
+  const p = g.player, i = g.axeAt ?? -1;
+  if (p.wand !== 'axe') return;
+  p.wand = 'fire';
+  if (i >= 0 && g.world.tiles[i] === Tl.STUMP) g.world.tiles[i] = Tl.AXE;
 }
 
 // --- Combat scarring: bolts occasionally deform what they strike.
@@ -250,6 +311,8 @@ function derez(g: Game, e: Ent): void {
     g.endTime = g.time;
     return;
   }
+  const hadAxe = !e.rival && e.wand === 'axe';
+  if (hadAxe) returnAxe(g);
   const dropped = e.shards;
   dropShards(g, e);
   e.shards = 0;
@@ -260,7 +323,7 @@ function derez(g: Game, e: Ent): void {
   const loot = dropped > 0 ? ' - DROPS ' + '◆'.repeat(dropped) : '';
   msg(g, e.rival
     ? 'KERNAGH DEREZZED TO T' + e.tier + loot
-    : 'DEREZZED! YOU FALL TO T' + e.tier + loot, 3);
+    : 'DEREZZED! YOU FALL TO T' + e.tier + (hadAxe ? ' - THE AXE IS BACK IN ITS STUMP' : loot), 3);
 }
 
 function pickups(g: Game, e: Ent): void {
@@ -376,8 +439,10 @@ function shoveAhead(g: Game, ddx: number, ddy: number, dt: number): number {
   const ntx = stx + ddx, nty = sty + ddy;
   const nt = tileAt(g.world, ntx, nty);
   const plain = nt === Tl.GRASS || nt === Tl.PATH || nt === Tl.DIRT || nt === Tl.REED;
+  // Anything but a pushstone (which fords in its own way) can go in the river.
+  const drink = nt === Tl.WATER && t !== Tl.PUSH;
   const onRival = Math.floor(r.x / TILE) === ntx && Math.floor(r.y / TILE) === nty;
-  if (!plain || onRival) return 0;
+  if ((!plain && !drink) || onRival) return 0;
   const f = t === Tl.PUSH ? PUSH_CFG.dragFactor : PUSH_CFG.dragFactorStone;
   const gap = ddx > 0 ? stx * TILE - p.x : ddx < 0 ? p.x - (stx + 1) * TILE
     : ddy > 0 ? sty * TILE - p.y : p.y - (sty + 1) * TILE;
@@ -389,10 +454,16 @@ function shoveAhead(g: Game, ddx: number, ddy: number, dt: number): number {
   if (g.shoveT >= PUSH_CFG.shoveSecs * PUSH_CFG.dragFactorStone / f) {
     const T = g.world.tiles;
     T[sty * WORLD_TW + stx] = g.drag.under === Tl.GRASS ? Tl.DIRT : g.drag.under;
-    T[nty * WORLD_TW + ntx] = t;
-    g.drag = { tx: ntx, ty: nty, t, under: nt };
     g.shoveT = 0;
-    sfx('push', p.tier);
+    if (drink) {
+      g.drag = null;
+      const how = sinkInto(g, ntx, nty, t === Tl.LOG);
+      sfx(how === 'settle' ? 'pushdone' : 'splash', p.tier);
+    } else {
+      T[nty * WORLD_TW + ntx] = t;
+      g.drag = { tx: ntx, ty: nty, t, under: nt };
+      sfx('push', p.tier);
+    }
   }
   return f;
 }
@@ -488,13 +559,27 @@ export function update(g: Game, inp: Input, dt: number): void {
   const stD = Math.hypot(g.world.pStationX - p.x, g.world.pStationY - p.y);
   if (stD < 10 && !p.onStation) {
     p.onStation = true;
-    p.wand = p.wand === 'fire' ? 'ice' : 'fire';
+    const hadAxe = p.wand === 'axe';
+    if (hadAxe) returnAxe(g); else p.wand = p.wand === 'fire' ? 'ice' : 'fire';
     sfx('wand', p.tier);
-    msg(g, p.wand === 'ice'
+    msg(g, hadAxe ? 'FIREWAND - THE AXE RETURNS TO ITS STUMP'
+      : p.wand === 'ice'
       ? 'ICEWAND - FREEZES BUT DOES NOT HARM'
       : 'FIREWAND - HARMS WITH A BRIEF STUN', 3);
   } else if (stD > 16) {
     p.onStation = false;
+  }
+
+  // --- The axe, if the valley has one this game: lean on its stump to take it.
+  if ((g.axeAt ?? -1) >= 0 && p.wand !== 'axe' && g.world.tiles[g.axeAt!] === Tl.AXE) {
+    const ax = (g.axeAt! % WORLD_TW) * TILE + 4, ay = Math.floor(g.axeAt! / WORLD_TW) * TILE + 4;
+    if (Math.hypot(ax - p.x, ay - p.y) < 8.6) {
+      g.world.tiles[g.axeAt!] = Tl.STUMP;
+      p.wand = 'axe';
+      p.cool = Math.max(p.cool, 0.4);
+      sfx('wand', p.tier);
+      msg(g, 'AN AXE! IT BITES DEEP - AND FELLS TREES', 4);
+    }
   }
 
   // --- Pushstone: sustained, square-on shoving shifts the marked stone into

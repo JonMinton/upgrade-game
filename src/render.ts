@@ -18,7 +18,7 @@ import { sxOverlay, sxTitleScreen, sxYears, sxWorld, sxEndScreen } from './secre
 import { tileAt } from './map';
 import {
   PATTERNS, GRASS_ALT, BOLT_PATS, shardPat, wizMask, bandOfRow,
-  BERRY_DOTS, WAND_FIRE, WAND_ICE, SHARD_TAPE, BURN_TILE,
+  BERRY_DOTS, WAND_FIRE, WAND_ICE, WAND_AXE, SHARD_TAPE, BURN_TILE,
 } from './sprites';
 import { drawText, textWidth, setFontMode } from './font';
 import { filteredScores, activeMapFilter } from './hiscores';
@@ -557,6 +557,43 @@ function drawTileDirect(
       c.fillRect(x + 3 + ph, y + ph, 2, 2);
       break;
     }
+    case Tl.AXE: {
+      // A sound stump with an axe sunk in it: steel head, haft up to the right.
+      c.fillStyle = tier === 3 ? C64.orange : '#7a5230';
+      c.fillRect(x + 2, y + 4, 4, 4);
+      c.fillStyle = tier === 3 ? C64.yellow : '#c8a060';
+      c.fillRect(x + 2, y + 4, 4, 1);
+      c.fillStyle = tier === 3 ? C64.brown : '#5a3a1c';
+      c.fillRect(x + 5, y + 1, 1, 1); c.fillRect(x + 6, y, 1, 1); c.fillRect(x + 4, y + 2, 1, 1);
+      c.fillStyle = tier === 3 ? C64.white : '#e6ecf4';
+      c.fillRect(x + 2, y + 2, 2, 2);
+      c.fillStyle = tier === 3 ? C64.lightGrey : '#9aa4b4';
+      c.fillRect(x + 1, y + 3, 1, 1); c.fillRect(x + 3, y + 3, 1, 1);
+      break;
+    }
+    case Tl.LOG:
+    case Tl.RAFT: {
+      if (t === Tl.RAFT) {
+        c.fillStyle = th.water; c.fillRect(x, y, 8, 8);
+        const ph = tier >= 4 ? Math.floor(time * 3 + wtx) % 3 : (wtx + wty) % 3;
+        c.fillStyle = th.water2;
+        c.fillRect(x + ph, y + 1, 4, 1); c.fillRect(x + 3 - ph, y + 7, 3, 1);
+      } else if (tier >= 4) {
+        c.fillStyle = 'rgba(0,0,0,0.25)';
+        c.beginPath(); c.ellipse(x + 4, y + 6.5, 3.8, 1.2, 0, 0, Math.PI * 2); c.fill();
+      }
+      // A trunk on its side: bark, a lit upper edge, pale rings at the cut end.
+      const bob = t === Tl.RAFT && tier >= 4 ? Math.round(Math.sin(time * 2 + wtx + wty)) * 0.5 : 0;
+      c.fillStyle = tier === 3 ? C64.orange : '#7a5230';
+      c.fillRect(x, y + 2.5 + bob, 8, 3.5);
+      c.fillStyle = tier === 3 ? C64.lightRed : '#a87848';
+      c.fillRect(x, y + 2.5 + bob, 7, 1);
+      c.fillStyle = tier === 3 ? C64.brown : '#4a2e16';
+      c.fillRect(x + 2, y + 4.5 + bob, 2, 0.5); c.fillRect(x + 5, y + 3.5 + bob, 1, 0.5);
+      c.fillStyle = tier === 3 ? C64.yellow : '#d8b880';
+      c.fillRect(x + 7, y + 2.5 + bob, 1, 3.5);
+      break;
+    }
     case Tl.ICE: {
       c.fillStyle = tier === 3 ? C64.white : '#d8ecfa'; c.fillRect(x, y, 8, 8);
       c.fillStyle = tier === 3 ? C64.cyan : '#8cc0e8';
@@ -719,6 +756,12 @@ function drawFx(c: CanvasRenderingContext2D, g: Game, envTier: number, camX: num
           : (i % 3 === 0 ? th.shrineGlow : i % 3 === 1 ? '#ffffff' : th.altarGlow);
         c.fillRect(fx + Math.cos(a) * sp * t, fy + Math.sin(a) * sp * t, 2, 2);
       }
+    } else if (f.kind === 3) {
+      // Axe swing: a short bright crescent, gone in a sixth of a second.
+      if (t < 0.16) {
+        c.fillStyle = '#ffffff';
+        for (let i = -3; i <= 3; i++) c.fillRect(Math.round(fx + i), Math.round(fy + (t < 0.08 ? i : -i) * 0.8 + Math.abs(i) * 0.4), 2, 1);
+      }
     } else if (f.kind === 1) {
       for (let i = 0; i < 6; i++) {
         c.fillStyle = envTier <= 2 ? '#ffffff' : th.shrineGlow;
@@ -751,8 +794,9 @@ function drawHUD(c: CanvasRenderingContext2D, g: Game): void {
   drawText(c, `YOU T${p.tier} ${TIERS[p.tier].name}`, 2, SCR_H + 2, col.fg);
   drawText(c, '♥'.repeat(p.hp), 122, SCR_H + 2, col.hp);
   drawText(c, '◆'.repeat(p.shards), 140, SCR_H + 2, col.acc);
-  drawPat(c, p.wand === 'ice' ? WAND_ICE : WAND_FIRE, 156, SCR_H + 1,
-    p.wand === 'ice' ? (envTier === 3 ? C64.cyan : '#8ce0ff') : (envTier === 3 ? C64.lightRed : '#ff7040'));
+  drawPat(c, p.wand === 'axe' ? WAND_AXE : p.wand === 'ice' ? WAND_ICE : WAND_FIRE, 156, SCR_H + 1,
+    p.wand === 'axe' ? (envTier === 3 ? C64.lightGrey : '#d8dce8')
+      : p.wand === 'ice' ? (envTier === 3 ? C64.cyan : '#8ce0ff') : (envTier === 3 ? C64.lightRed : '#ff7040'));
   drawText(c, `KERNAGH T${r.tier} ${TIERS[r.tier].name}`, 2, SCR_H + 9, col.fg);
   drawText(c, '♥'.repeat(r.hp), 122, SCR_H + 9, col.hp);
   drawText(c, '◆'.repeat(r.shards), 140, SCR_H + 9, col.acc);

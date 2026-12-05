@@ -7,7 +7,7 @@
 // The same module owns the per-visit pushstone offer: a seeded coin flip,
 // then placement at the crossing where a ford would save the longest detour.
 
-import { Tl, SOLID, SOLID_LUT, DX4, DY4, WORLD_TW, WORLD_TH, Vec, DMG_CFG } from './defs';
+import { Tl, SOLID, SOLID_LUT, DX4, DY4, WORLD_TW, WORLD_TH, Vec, DMG_CFG, AXE_CFG, SCR_TW, SCR_TH } from './defs';
 import { floodFrom, mulberry32, pushSlideTiles } from './map';
 
 const W = WORLD_TW, H = WORLD_TH;
@@ -285,7 +285,8 @@ export function resetWorldState(): void {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k && (k.startsWith('upgrade-evo-') || k.startsWith('upgrade-dmg-')
-        || k.startsWith('upgrade-evocache-') || k.startsWith('upgrade-vly-'))) doomed.push(k);
+        || k.startsWith('upgrade-evocache-') || k.startsWith('upgrade-vly-')
+        || k.startsWith('upgrade-riv-'))) doomed.push(k);
     }
     for (const k of doomed) localStorage.removeItem(k);
   } catch { /* private mode */ }
@@ -423,5 +424,46 @@ export function placePushstone(tiles: Uint8Array, rng: () => number): void {
       if (pushSlideTiles(tiles, sx, sy, s.dx, s.dy) && poisOk(tiles) !== false) return;
       tiles[si] = keep;
     }
+  }
+}
+
+// --- The per-visit axe.
+//
+// One game in three, somebody has left an axe in a stump at the edge of a
+// wood: open ground with trees close on several sides, reachable from the
+// player's base, outside both home screens. Like the pushstone it must not
+// cost any POI its reachability (the stump is solid).
+export function placeAxe(tiles: Uint8Array, rng: () => number): void {
+  if (rng() >= AXE_CFG.chance) return;
+  let pb: Vec | null = null, rb: Vec | null = null;
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] === Tl.PBASE) pb = { x: i % W, y: (i / W) | 0 };
+    if (tiles[i] === Tl.RBASE) rb = { x: i % W, y: (i / W) | 0 };
+  }
+  const reach = pb ? floodFrom(tiles, pb.x, pb.y) : null;
+  const home = (b: Vec | null, x: number, y: number): boolean =>
+    !!b && Math.floor(b.x / SCR_TW) === Math.floor(x / SCR_TW) && Math.floor(b.y / SCR_TH) === Math.floor(y / SCR_TH);
+  const sites: number[] = [];
+  for (let y = 2; y < H - 2; y++) {
+    for (let x = 2; x < W - 2; x++) {
+      const i = y * W + x;
+      if (tiles[i] !== Tl.GRASS && tiles[i] !== Tl.DIRT) continue;
+      if (reach && !reach[i]) continue;
+      if (home(pb, x, y) || home(rb, x, y)) continue;
+      let trees = 0, open = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if ((dx || dy) && tiles[(y + dy) * W + x + dx] === Tl.TREE) trees++;
+      }
+      for (let k = 0; k < 4; k++) if (!SOLID_LUT[tiles[(y + DY4[k]) * W + x + DX4[k]]]) open++;
+      if (trees >= 3 && open >= 2) sites.push(i);
+    }
+  }
+  for (let tries = 0; tries < 12 && sites.length; tries++) {
+    const j = Math.floor(rng() * sites.length), i = sites[j];
+    const keep = tiles[i];
+    tiles[i] = Tl.AXE;
+    if (poisOk(tiles) !== false) return;
+    tiles[i] = keep;
+    sites.splice(j, 1);
   }
 }

@@ -138,6 +138,9 @@ const FULL: Group[] = [
       { kind: 'tile', label: 'cracked stone', tile: Tl.CRACK, note: 'permanent' },
       { kind: 'tile', label: 'ruin', tile: Tl.RUIN },
       { kind: 'tile', label: 'pushstone', tile: Tl.PUSH, note: 'fords a river' },
+      { kind: 'tile', label: 'axe in stump', tile: Tl.AXE, note: 'one game in three' },
+      { kind: 'tile', label: 'felled log', tile: Tl.LOG, note: 'hauls like a stone' },
+      { kind: 'tile', label: 'floating log', tile: Tl.RAFT, note: 'a tile of bridge' },
     ],
   },
   {

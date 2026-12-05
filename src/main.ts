@@ -1,6 +1,7 @@
 // UPGRADE — entry point: input, loop, mode transitions.
 
-import { Game, Input, CANVAS_W, CANVAS_H, PUSH_CFG, DMG_CFG } from './defs';
+import { Game, Input, CANVAS_W, CANVAS_H, PUSH_CFG, DMG_CFG, AXE_CFG } from './defs';
+import { saveRiver, RIVER_CFG } from './river';
 import { newGame, update, msg, finalScore } from './game';
 import { render } from './render';
 import { initAudio, setTitleMode, setMusicTier } from './audio';
@@ -135,6 +136,10 @@ let lastFrameAt = performance.now();
 (window as unknown as { __push: typeof PUSH_CFG }).__push = PUSH_CFG;
 // Combat-scarring knobs (ignite/crack chances, between-game weathering).
 (window as unknown as { __dmg: typeof DMG_CFG }).__dmg = DMG_CFG;
+// Axe knobs (chance, reach, damage, blows to fell) and river knobs (depth cap,
+// wood survival, how far and how much a fill backs the water up).
+(window as unknown as { __axe: typeof AXE_CFG }).__axe = AXE_CFG;
+(window as unknown as { __river: typeof RIVER_CFG }).__river = RIVER_CFG;
 (window as unknown as { __haunt: typeof HAUNT_CFG }).__haunt = HAUNT_CFG;
 // Valley-evolution handles: read/set a map's visit count, tweak CA rates.
 (window as unknown as { __evo: object }).__evo = {
@@ -189,6 +194,7 @@ function tick(now: number, draw = true): void {
       // age), and its combat scars join the map's ledger, weathering once.
       bumpVisit(g.mapName);
       saveDamage(g.mapName, g.dmg);
+      saveRiver(g.mapName, g.river);
     }
     sxEnd(g);
     g.score = finalScore(g);

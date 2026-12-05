@@ -89,7 +89,7 @@ function quantise(cv: HTMLCanvasElement, k: Ctx): void {
 // creep organically over lower ones.
 const G_WATER = 0, G_ICE = 1, G_DIRT = 2, G_PATH = 3, G_GRASS = 4;
 const GCLASS = new Uint8Array(32).fill(G_GRASS);
-GCLASS[Tl.WATER] = G_WATER; GCLASS[Tl.ICE] = G_ICE; GCLASS[Tl.PATH] = G_PATH;
+GCLASS[Tl.WATER] = G_WATER; GCLASS[Tl.RAFT] = G_WATER; GCLASS[Tl.ICE] = G_ICE; GCLASS[Tl.PATH] = G_PATH;
 for (const t of [Tl.DIRT, Tl.WALL, Tl.HUT, Tl.RUIN, Tl.STUMP, Tl.BURN]) GCLASS[t] = G_DIRT;
 
 const groundCache: (HTMLCanvasElement | undefined)[][] = [[], []];
@@ -313,6 +313,29 @@ const PAINT: Record<string, (c: Ctx, v: number, f: number, tier: number) => void
     c.beginPath(); c.moveTo(2.6, 7); c.lineTo(2.9, 3.6); c.lineTo(3.6, 4.4); c.lineTo(4.1, 2.4); c.lineTo(4.8, 4);
     c.lineTo(5.5, 3); c.lineTo(5.8, 7); c.closePath(); c.fill();
     ell(c, 4.2, 7, 1.7, 0.5, '#0c0808');
+  },
+  axe(c) {
+    // a sound stump, and what somebody left in it
+    shade(c, 4.8, 7, 3.4, 1.2);
+    c.fillStyle = lg(c, 2.2, 0, 6, 0, '#9a6a3a', '#4e3218'); c.fillRect(2.3, 4.2, 3.6, 3.2);
+    ell(c, 4.1, 4.2, 1.8, 0.8, '#d8b47c'); ell(c, 4.1, 4.2, 0.9, 0.4, '#b08850');
+    c.strokeStyle = '#6a4424'; c.lineWidth = 0.7; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(3.6, 3.4); c.lineTo(7, -1.6); c.stroke();
+    poly(c, [2.2, 1.6, 4.2, 2.2, 4.6, 4.2, 2.6, 4.6, 1.6, 3.2], lg(c, 1.6, 1.6, 4.6, 4.6, '#f4f8ff', '#788498'));
+    poly(c, [1.6, 3.2, 2.6, 4.6, 2.2, 4.8], '#ffffff');
+  },
+  log(c, v) {
+    // v: afloat. Painted lower and half-drowned when it is.
+    const y = v ? 4.6 : 4.2;
+    if (!v) shade(c, 4.6, 6.8, 4.4, 1.3);
+    else ell(c, 4, y + 1.5, 4.8, 1.3, 'rgba(200,225,255,0.35)');
+    c.fillStyle = lg(c, 0, y - 1.8, 0, y + 1.8, '#a87848', '#4a2e16');
+    c.beginPath(); c.roundRect(-0.4, y - 1.8, 8, 3.6, 1.6); c.fill();
+    c.fillStyle = 'rgba(255,230,190,0.3)'; c.fillRect(0.6, y - 1.4, 5.6, 0.5);
+    c.strokeStyle = 'rgba(40,22,8,0.55)'; c.lineWidth = 0.25;
+    c.beginPath(); c.moveTo(1.2, y + 0.2); c.lineTo(3.4, y + 0.3); c.moveTo(4, y - 0.5); c.lineTo(5.6, y - 0.4); c.stroke();
+    ell(c, 7.2, y, 0.9, 1.75, '#dcbc88'); ell(c, 7.2, y, 0.45, 0.9, '#b08c58');
+    if (v) { c.fillStyle = 'rgba(40,80,170,0.4)'; c.fillRect(-0.4, y + 1, 8, 0.8); }
   },
   burn(c, _v, f) {
     c.fillStyle = '#3a2412'; c.fillRect(3.3, 4, 1.5, 3.8);
@@ -624,6 +647,9 @@ export function hiresRender(c: Ctx, g: Game, tier: number, viewW: number): void 
         case Tl.REED: blit(objSprite(tier, 'reed', hv & 1, Math.floor(time * (hd ? 4 : 2) + tx) % 4), px, py); break;
         case Tl.PUSH: blit(objSprite(tier, 'push'), px, py); break;
         case Tl.STUMP: blit(objSprite(tier, 'stump'), px, py); break;
+        case Tl.AXE: blit(objSprite(tier, 'axe'), px, py); break;
+        case Tl.LOG: blit(objSprite(tier, 'log'), px, py); break;
+        case Tl.RAFT: blit(objSprite(tier, 'log', 1), px, py + (hd ? Math.sin(time * 2 + tx + ty) * 0.4 : 0)); break;
         case Tl.BURN: blit(objSprite(tier, 'burn', 0, Math.floor(time * 10 + tx * 3 + ty) % 4), px, py); break;
         case Tl.ALTAR: blit(objSprite(tier, 'altar'), px, py); break;
         case Tl.PBASE: blit(objSprite(tier, 'base', 0), px, py); break;
@@ -678,6 +704,13 @@ export function hiresRender(c: Ctx, g: Game, tier: number, viewW: number): void 
         c.fillStyle = i % 3 === 0 ? th.shrineGlow : i % 3 === 1 ? '#ffffff' : th.altarGlow;
         const x = fx + Math.cos(a) * sp * t, y = fy + Math.sin(a) * sp * t + t * t * 14;
         if (hd) ell(c, x, y, sz, sz, c.fillStyle as string); else c.fillRect(snap(x), snap(y), sz, sz);
+      }
+    } else if (f.kind === 3) {
+      if (t < 0.16) {
+        c.strokeStyle = '#ffffff'; c.lineWidth = hd ? 1.1 : 0.8; c.globalAlpha = 1 - t / 0.16;
+        const a0 = -2.4 + t * 14;
+        c.beginPath(); c.arc(fx, fy + 3, 6, a0, a0 + 1.5); c.stroke();
+        c.globalAlpha = 1;
       }
     } else if (f.kind === 1) {
       for (let i = 0; i < 10; i++) {
@@ -827,7 +860,8 @@ export function drawHudHi(c: Ctx, g: Game, tier: number, VW: number): void {
     drawText(c, `${who} T${e.tier} ${TIERS[e.tier].name}`, 9, ry + 0.8, fg);
     drawText(c, '♥'.repeat(e.hp), 122, ry + 0.8, hd ? '#ff5a70' : '#d00018');
     drawText(c, '◆'.repeat(e.shards), 140, ry + 0.8, hd ? '#7ce8ff' : '#000080');
-    ell(c, 160, ry + 3.3, 2, 2, e.wand === 'ice'
+    ell(c, 160, ry + 3.3, 2, 2, e.wand === 'axe' ? rg(c, 159.5, ry + 2.8, 2.2, '#ffffff', '#707888')
+      : e.wand === 'ice'
       ? rg(c, 159.5, ry + 2.8, 2.2, '#ffffff', '#30a0e8') : rg(c, 159.5, ry + 2.8, 2.2, '#fff6b0', '#f04c18'));
   }
   // minimap

@@ -1,5 +1,7 @@
 // Shared constants and types.
 
+import type { River } from './river';
+
 export const TILE = 8;
 export const SCR_TW = 32, SCR_TH = 22;           // tiles per screen (play area)
 export const WORLD_SW = 6, WORLD_SH = 4;         // screens in world
@@ -26,11 +28,14 @@ export const Tl = {
   BURN: 20,   // tree on fire: transient, in-game only (never persisted as-is)
   CLEFT: 21,  // split boulder: an ordinary rock frost-split by icewand
   ICE: 22,    // frozen water: transient, in-game only, walkable while it lasts
+  AXE: 23,    // a stump with an axe left in it: solid until the axe is taken
+  LOG: 24,    // a felled tree: solid, but it can be hauled and shoved like a stone
+  RAFT: 25,   // a log afloat on deep water: one walkable tile of bridge
 } as const;
 
 export const SOLID = new Set<number>([
   Tl.TREE, Tl.WATER, Tl.WALL, Tl.ROCK, Tl.STONE, Tl.WELL, Tl.HUT, Tl.RUIN, Tl.PUSH,
-  Tl.STUMP, Tl.CRACK, Tl.BURN, Tl.CLEFT,
+  Tl.STUMP, Tl.CRACK, Tl.BURN, Tl.CLEFT, Tl.AXE, Tl.LOG,
 ]);
 
 // Hot-path companions to SOLID and the 4-neighbour walk. Every flood fill and
@@ -57,7 +62,16 @@ export const PUSH_CFG = {
 // heaviest; ordinary rock and standing stones (cracked or whole) drag a
 // little faster. The same stones can be shoved: FIRE plus the direction
 // directly INTO one.
-export const DRAGGABLE = new Set<number>([Tl.PUSH, Tl.ROCK, Tl.STONE, Tl.CRACK, Tl.CLEFT]);
+export const DRAGGABLE = new Set<number>([Tl.PUSH, Tl.ROCK, Tl.STONE, Tl.CRACK, Tl.CLEFT, Tl.LOG]);
+
+// The axe — mutable at runtime (window.__axe) for playtesting.
+export const AXE_CFG = {
+  chance: 1 / 3,   // per game: is there an axe in the valley at all?
+  reach: 2,        // tiles ahead a swing carries (1 = point-blank only)
+  damage: 2,       // hearts taken from Kernagh per blow (a firewand bolt takes 1)
+  chops: 3,        // blows to fell a tree
+  cool: 0.6,       // seconds between swings
+};
 
 // Combat scarring — mutable at runtime (window.__dmg) for playtesting.
 // In-game: bolts occasionally deform what they strike. Between games: the
@@ -130,6 +144,9 @@ TILE_ATTR[Tl.CRACK] = [7, 0];   // a split menhir loses its BRIGHT
 TILE_ATTR[Tl.BURN] = [10, 0];   // bright red base; render flickers it yellow
 TILE_ATTR[Tl.CLEFT] = [7, 0];   // a split boulder: rock-grey, like its whole kin
 TILE_ATTR[Tl.ICE] = [1, 15];    // blue cracks on bright white
+TILE_ATTR[Tl.AXE] = [14, 0];    // bright yellow: something here is worth having
+TILE_ATTR[Tl.LOG] = [6, 0];     // dull yellow timber
+TILE_ATTR[Tl.RAFT] = [6, 1];    // timber on the river's blue
 
 // C64 palette (Pepto's measured VIC-II values). The VIC-II fixed the chroma
 // amplitude in hardware, so nothing on a C64 was ever fully saturated —
@@ -217,7 +234,7 @@ export const SHARD_INK = 13;    // bright cyan
 
 export interface Vec { x: number; y: number }
 
-export type Wand = 'fire' | 'ice';
+export type Wand = 'fire' | 'ice' | 'axe';
 
 export interface Ent {
   x: number; y: number; facing: number;   // 0 down 1 up 2 left 3 right
@@ -237,7 +254,7 @@ export interface Bolt {
 export const FREEZE_TIME = 3.5;   // icewand freeze
 export const STAGGER_TIME = 0.4;  // firewand stun
 export interface Shard { x: number; y: number }
-export interface Fx { x: number; y: number; t0: number; kind: number } // 0 derez, 1 spawn, 2 upgrade
+export interface Fx { x: number; y: number; t0: number; kind: number } // 0 derez, 1 spawn, 2 upgrade, 3 axe swing
 
 export interface World {
   tiles: Uint8Array;
@@ -303,6 +320,9 @@ export interface Game {
   // steps). Survives release so a re-grab doesn't forget a covered path.
   drag: { tx: number; ty: number; t: number; under: number } | null;
   shoveT?: number;   // seconds spent leaning into the current shove
+  river?: River;     // hidden water depths and this game's changes to the river (src/river.ts)
+  axeAt?: number;    // tile index of the stump the axe belongs to (-1: no axe this game)
+  chops?: Record<number, number>;   // axe blows landed per tree tile
   // Trees currently on fire: burn-out deadline and next spread-roll time.
   burns: { tx: number; ty: number; until: number; next: number }[];
   // Permanent scars earned this game (tile index -> tile), persisted to the

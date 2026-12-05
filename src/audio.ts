@@ -290,7 +290,7 @@ function pcStep(tier: number, s: number, t: number, m: number, b: number, bass: 
 export type SfxName =
   'step' | 'zap' | 'hit' | 'pickup' | 'derez' | 'upgrade' | 'ritual' | 'deny'
   | 'spawn' | 'berry' | 'freeze' | 'wand' | 'push' | 'pushdone' | 'ignite' | 'crack'
-  | 'toll' | 'wail';
+  | 'toll' | 'wail' | 'chop' | 'splash';
 
 export function sfx(name: SfxName, tier: number, vol = 1, pan = 0): void {
   if (!ac || vol <= 0.01) return;
@@ -373,6 +373,15 @@ export function sfx(name: SfxName, tier: number, vol = 1, pan = 0): void {
         noise(0.06, 4500, 'highpass', 0.12 * vol, pan);
         tone(2600, 900, 0.25, 'triangle', 0.05 * vol, pan, 0.05);
       }
+      break;
+    case 'chop':
+      // Steel into wood: a dry knock.
+      tone(420, 140, 0.07, 'square', 0.16 * vol, pan);
+      if (tier >= 2) noise(0.05, 1600, 'bandpass', 0.14 * vol, pan);
+      break;
+    case 'splash':
+      if (tier <= 1) tone(900, 200, 0.25, 'square', 0.1 * vol, pan);
+      else { noise(0.3, 900, 'lowpass', 0.16 * vol, pan); noise(0.3, 4200, 'highpass', 0.07 * vol, pan, 0.05); }
       break;
     case 'toll':
       // A low bell: fundamental plus two inharmonic partials that die fast.
