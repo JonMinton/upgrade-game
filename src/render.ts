@@ -14,7 +14,7 @@ import {
   HI_TIER, WIN_TIER, FINAL_CHANNEL_TIME, tierScale, tierViewW,
 } from './defs';
 import { hiresRender, drawHiAvatar, drawHudHi } from './hires';
-import { sxOverlay, sxTitleScreen, sxYears } from './secrets';
+import { sxOverlay, sxTitleScreen, sxYears, sxWorld, sxEndScreen } from './secrets';
 import { tileAt } from './map';
 import {
   PATTERNS, GRASS_ALT, BOLT_PATS, shardPat, wizMask, bandOfRow,
@@ -1033,6 +1033,13 @@ function renderVoid(c: CanvasRenderingContext2D, time: number): void {
 }
 
 function renderEnd(c: CanvasRenderingContext2D, g: Game, win: boolean, time: number): void {
+  if (sxEndScreen(c, g, time, VW)) {
+    const mins = Math.floor(g.endTime / 60), secs = Math.floor(g.endTime % 60);
+    const t = `TIME ${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    drawText(c, t, Math.floor((VW - textWidth(t)) / 2), 104, '#4e6e70');
+    drawEndOptions(c, g, time, '#8fb8b4', '#4e6e70', 126);
+    return;
+  }
   if (win && g.winWhy === 'elimination') {
     // Partial victory: Kernagh is gone, but the screen only celebrates at the
     // fidelity you actually reached.
@@ -1228,6 +1235,7 @@ export function render(c: CanvasRenderingContext2D, g: Game, time: number): void
     c.fillStyle = g.player.tier <= 2 ? SPECTRUM[11] : '#8fe0d8';
     c.fillRect(sx + 1, sy - 4, Math.max(1, fill - 2), 1);
   }
+  sxWorld(c, g, VW);
   if (tier >= HI_TIER) drawHudHi(c, g, tier, VW);
   else drawHUD(c, g);
   sxOverlay(c, g, time, VW);

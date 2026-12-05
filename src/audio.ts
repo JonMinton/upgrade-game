@@ -10,6 +10,7 @@ let noiseBuf: AudioBuffer | null = null;
 let revSend: GainNode | null = null;
 let musicTier = 1;
 let titleMode = true;
+let mood = 0;   // 0 the usual tune; 1-3 darker arrangements (see moodStep)
 
 const STEP = 0.135;
 let nextNote = 0;
@@ -66,6 +67,7 @@ export function setMusicTier(t: number): void {
   musicTier = t;
   if (ac && revSend) revSend.gain.setTargetAtTime(titleMode ? 0 : t >= 7 ? 0.3 : t >= 6 ? 0.1 : 0, ac.currentTime, 0.2);
 }
+export function setMusicMood(m: number): void { mood = m; }
 export function setTitleMode(b: boolean): void {
   if (b === titleMode) return;
   titleMode = b;
@@ -183,7 +185,7 @@ function schedule(): void {
   while (nextNote < ac.currentTime + 0.16) {
     stepAt(step, nextNote);
     step = (step + 1) % 128;   // 4 sections of 32: A A B A
-    nextNote += STEP;
+    nextNote += STEP * (titleMode || !mood ? 1 : mood >= 3 ? 2.1 : 1.45);
   }
 }
 
@@ -198,6 +200,7 @@ function stepAt(absStep: number, t: number): void {
     if (n) noteAt(t, freq(n), 0.11, 'square', 0.1);
     return;
   }
+  if (mood) { moodStep(s, t, mel, bass); return; }
   const tier = musicTier;
   if (tier < 2) return;
   const m = mel[s];
@@ -219,6 +222,36 @@ function stepAt(absStep: number, t: number): void {
     if (s % 8 === 4) drumAt(t, 'snare');
     if (s % 2 === 1) drumAt(t, 'hat');
   }
+}
+
+// The same tune with the light let out of it: slower, an octave down, its
+// fifth flattened to a tritone, over a drone that never resolves. Plays at
+// every tier, even the ones that are otherwise silent.
+function moodStep(s: number, t: number, mel: number[], bass: number[]): void {
+  const chip = musicTier <= 2;
+  const dark = (n: number): number => {
+    const pc = n % 12;
+    return n - 12 - (pc === 11 ? 1 : 0) - (mood >= 2 && pc === 9 ? 1 : 0);
+  };
+  const m = mel[s], b = bass[s];
+  if (mood >= 3) {
+    // What is left afterwards: the melody alone, most of it missing.
+    if (m && s % 4 === 0) {
+      noteAt(t, freq(dark(m)), 1.9, chip ? 'triangle' : 'sine', 0.1);
+      noteAt(t + 0.5, freq(dark(m)), 1.2, 'sine', 0.025, 0.5);
+    }
+    if (s % 16 === 0) padAt(t, freq(40), STEP * 2.1 * 16, 'triangle', 0.07);
+    return;
+  }
+  if (m) noteAt(t, freq(dark(m)), 0.55, chip ? 'square' : 'triangle', chip ? 0.04 : 0.075);
+  if (b) noteAt(t, freq(b % 12 === 9 ? b - 1 : b), 0.6, chip ? 'square' : 'triangle', chip ? 0.06 : 0.13);
+  if (s % 16 === 0) {
+    const dur = STEP * 1.45 * 16;
+    padAt(t, freq(40), dur, 'sawtooth', 0.05, 0, 320);
+    padAt(t, freq(40) * 1.006, dur, 'sawtooth', 0.04, 0, 320);
+    if (mood >= 2) padAt(t, freq(46), dur, 'triangle', 0.035, 0.3);   // the tritone, held
+  }
+  if (mood >= 2 && s % 8 === 0) { drumAt(t, 'kick'); drumAt(t + 0.2, 'kick'); }   // a pulse
 }
 
 // The PC arrangement of the same tune.
@@ -256,7 +289,8 @@ function pcStep(tier: number, s: number, t: number, m: number, b: number, bass: 
 
 export type SfxName =
   'step' | 'zap' | 'hit' | 'pickup' | 'derez' | 'upgrade' | 'ritual' | 'deny'
-  | 'spawn' | 'berry' | 'freeze' | 'wand' | 'push' | 'pushdone' | 'ignite' | 'crack';
+  | 'spawn' | 'berry' | 'freeze' | 'wand' | 'push' | 'pushdone' | 'ignite' | 'crack'
+  | 'toll' | 'wail';
 
 export function sfx(name: SfxName, tier: number, vol = 1, pan = 0): void {
   if (!ac || vol <= 0.01) return;
@@ -339,6 +373,18 @@ export function sfx(name: SfxName, tier: number, vol = 1, pan = 0): void {
         noise(0.06, 4500, 'highpass', 0.12 * vol, pan);
         tone(2600, 900, 0.25, 'triangle', 0.05 * vol, pan, 0.05);
       }
+      break;
+    case 'toll':
+      // A low bell: fundamental plus two inharmonic partials that die fast.
+      tone(freq(40), freq(40), 2.4, 'sine', 0.22 * vol, pan);
+      tone(freq(40) * 2.76, freq(40) * 2.74, 1.1, 'sine', 0.07 * vol, pan);
+      tone(freq(40) * 5.4, freq(40) * 5.38, 0.4, tier <= 2 ? 'square' : 'sine', 0.03 * vol, pan);
+      break;
+    case 'wail':
+      // Two voices a semitone apart, rising and never agreeing.
+      tone(196, 392, 1.5, tier <= 2 ? 'square' : 'sine', 0.1 * vol, pan);
+      tone(208, 415, 1.5, 'triangle', 0.09 * vol, pan, 0.04);
+      if (tier >= 2) noise(1.4, 900, 'bandpass', 0.05 * vol, pan, 0.1);
       break;
     case 'pushdone':
       // The stone settles into the riverbed: deep thunk, then the splash.

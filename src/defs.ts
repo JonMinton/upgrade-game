@@ -49,12 +49,14 @@ export const PUSH_CFG = {
   maxSpan: 5,     // widest water run a single stone can ford
   dragFactor: 0.25,        // hauling a pushstone: fraction of normal walk speed
   dragFactorStone: 0.34,   // ordinary stones are lighter: roughly one third
+  shoveSecs: 0.25,         // leaning on an ordinary stone before it grinds forward a tile
 };
 
 // Tiles a wizard can haul by walking backwards-ish: hold FIRE plus the
 // direction directly away from an adjacent stone. Pushstones are the
 // heaviest; ordinary rock and standing stones (cracked or whole) drag a
-// little faster.
+// little faster. The same stones can be shoved: FIRE plus the direction
+// directly INTO one.
 export const DRAGGABLE = new Set<number>([Tl.PUSH, Tl.ROCK, Tl.STONE, Tl.CRACK, Tl.CLEFT]);
 
 // Combat scarring — mutable at runtime (window.__dmg) for playtesting.
@@ -267,6 +269,7 @@ export interface Game {
   // Bookkeeping owned by src/secrets.ts (optional: tools build bare Games).
   sx?: Record<string, number>;
   ice?: { i: number; until: number }[];
+  ghost?: Ent;
   crash?: { tier: number; at: number };
   difficulty: Difficulty;
   loadT: number;
@@ -281,7 +284,7 @@ export interface Game {
   camX: number; camY: number;
   hinted3: boolean;
   endTime: number;
-  loseWhy: 'race' | 'derez';
+  loseWhy: 'race' | 'derez' | 'haunt';
   winWhy: 'transcend' | 'elimination' | 'circle';
   winTier: number;   // player tier at the moment of victory (styles the partial screen)
   maxTier: number;   // highest tier the player reached this game
@@ -299,6 +302,7 @@ export interface Game {
   // currently sitting on (restored — grass downgraded to earth — when it
   // steps). Survives release so a re-grab doesn't forget a covered path.
   drag: { tx: number; ty: number; t: number; under: number } | null;
+  shoveT?: number;   // seconds spent leaning into the current shove
   // Trees currently on fire: burn-out deadline and next spread-roll time.
   burns: { tx: number; ty: number; until: number; next: number }[];
   // Permanent scars earned this game (tile index -> tile), persisted to the

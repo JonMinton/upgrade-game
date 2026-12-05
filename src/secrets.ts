@@ -6,10 +6,11 @@
 
 import {
   Game, Ent, Bolt, Input, Tl, TILE, WORLD_TW, WORLD_TH, WIN_TIER, SHARDS_PER_UPGRADE,
-  FACING_VECS, CANVAS_H, SPECTRUM, C64, inSafe, SOLID_LUT,
+  FACING_VECS, CANVAS_H, SPECTRUM, C64, inSafe, SOLID_LUT, SCR_H, TIERS,
 } from './defs';
 import { tileAt } from './map';
-import { sfx } from './audio';
+import { sfx, setMusicMood } from './audio';
+import { drawLegacyAvatar } from './render';
 import { drawText, textWidth } from './font';
 
 const VLY = 'upgrade-vly-';   // valley-owned state: the Void takes it with the rest
@@ -22,12 +23,24 @@ const num = (k: string): number => parseInt(get(k) ?? '0', 10) || 0;
 
 const ICE_SECS = 7;
 
+// What follows a drowning. Mutable at runtime (window.__haunt) for playtesting.
+export const HAUNT_CFG = {
+  omenSecs: 42,    // after the splash: the water gives its first sign
+  riseSecs: 60,    // ...and then gives him back
+  speed: 20,       // px/s when he first rises (the player walks at 64)
+  creep: 0.1,      // px/s gained per second abroad
+  maxSpeed: 44,
+  stall: 0.5,      // seconds a bolt holds him
+};
+
 // ---------- per-game setup ----------
 
 export function sxInit(g: Game): void {
   const sx: Record<string, number> = { bank: 0, put: 0, echo: -1, edge: 0, said: 0 };
   g.sx = sx;
   g.ice = [];
+  g.ghost = undefined;
+  setMusicMood(0);
   // Kernagh keeps count. Beat him repeatedly and he sharpens up; lose and
   // lose again on easy and he lets his guard drop.
   const streak = num('upgrade-kernagh');
@@ -104,6 +117,17 @@ const occupied = (g: Game, i: number): boolean => {
 
 // Ice over water leaves a brief crossing; fire takes it away again.
 export function sxBolt(g: Game, b: Bolt): void {
+  const gh = g.ghost;
+  if (gh && !b.fromRival && b.life > 0 && Math.hypot(b.x - gh.x, b.y - gh.y) < 9) {
+    // It passes through him. He flickers into another year and comes on.
+    b.life = 0;
+    gh.stun = HAUNT_CFG.stall;
+    gh.tier = (gh.tier + 1) % TIERS.length;
+    g.fx.push({ x: gh.x, y: gh.y, t0: g.time, kind: 1 });
+    sfx('crack', g.player.tier, 0.5);
+    if (g.sx && !g.sx.shot) { g.sx.shot = 1; say(g, 'IT ONLY SLOWS HIM', 3.5); }
+    return;
+  }
   if (!g.ice) return;
   const tx = Math.floor(b.x / TILE), ty = Math.floor(b.y / TILE);
   if (tx < 1 || ty < 1 || tx >= WORLD_TW - 1 || ty >= WORLD_TH - 1) return;
@@ -135,6 +159,76 @@ export function sxUpdate(g: Game, inp: Input): void {
     }
   }
   wasFire = inp.fire;
+  haunt(g);
+}
+
+// Frozen solid and shoved into deep water, Kernagh does not derez. There is
+// no respawn from that, and no victory in it either.
+export function sxSink(g: Game, tx: number, ty: number): void {
+  const sx = g.sx, r = g.rival;
+  if (!sx || sx.dead) return;
+  sx.dead = 1; sx.at = g.time; sx.omen = 0; sx.shot = 0; sx.bub = 0;
+  sx.gx = tx * TILE + 4; sx.gy = ty * TILE + 4; sx.gt = r.tier;
+  g.fx.push({ x: sx.gx, y: sx.gy, t0: g.time, kind: 0 });
+  sfx('pushdone', g.player.tier);
+  sfx('toll', g.player.tier, 0.8);
+  // He leaves the board, and takes what he carried with him. The HUD keeps
+  // his row: a name, a year, and nothing after it.
+  r.x = r.y = -4096; r.stun = 1e9; r.hp = 0; r.shards = 0; r.channel = 0;
+  g.bolts = g.bolts.filter(b => !b.fromRival);
+  say(g, 'YOU... MURDERER', 6);
+  setMusicMood(1);
+}
+
+function haunt(g: Game): void {
+  const sx = g.sx, p = g.player;
+  if (!sx || !sx.dead || g.mode !== 'play') return;
+  const t = g.time - sx.at, C = HAUNT_CFG;
+  const gh = g.ghost;
+  if (!gh) {
+    if (t >= C.omenSecs) {
+      if (!sx.omen) { sx.omen = 1; say(g, 'THE RIVER HAS GONE VERY STILL', 5); sfx('toll', p.tier); }
+      // Something breathing out, down there.
+      if (g.time >= sx.bub) { sx.bub = g.time + 1.6; g.fx.push({ x: sx.gx, y: sx.gy, t0: g.time, kind: 1 }); }
+    }
+    if (t >= C.riseSecs) {
+      g.ghost = {
+        x: sx.gx, y: sx.gy, facing: 0, hp: 0, tier: sx.gt, shards: 0, cool: 0, channel: 0, inv: 0,
+        stun: 1.5, wand: 'fire', onStation: false, animDist: 0, stepAcc: 0,
+        homeX: sx.gx, homeY: sx.gy, rival: true,
+      };
+      g.fx.push({ x: sx.gx, y: sx.gy, t0: g.time, kind: 2 });
+      say(g, 'KERNAGH IS NOT FINISHED WITH YOU', 6);
+      sfx('wail', p.tier);
+      setMusicMood(2);
+      sx.bub = g.time + 9;
+    }
+    return;
+  }
+  // No path, no hurry, no obstacle: a straight line to wherever you are.
+  const dx = p.x - gh.x, dy = p.y - gh.y, d = Math.hypot(dx, dy) || 1;
+  if (gh.stun > 0) {
+    gh.stun = Math.max(0, gh.stun - (g.time - (sx.last ?? g.time)));
+  } else {
+    const step = Math.min(C.maxSpeed, C.speed + (t - C.riseSecs) * C.creep) * (g.time - (sx.last ?? g.time));
+    gh.x += dx / d * step; gh.y += dy / d * step;
+    gh.animDist += step;
+    gh.facing = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 1 : 0);
+  }
+  sx.last = g.time;
+  // A bell from his direction, now and then: nearer is louder.
+  if (g.time >= sx.bub) {
+    sx.bub = g.time + 9;
+    sfx('toll', p.tier, Math.max(0.12, 1 - d / 500) * 0.7, Math.max(-1, Math.min(1, -dx / 300)));
+  }
+  if (d < 8) {
+    g.mode = 'lose';
+    g.loseWhy = 'haunt';
+    g.winTier = p.tier;
+    g.endTime = g.time;
+    sfx('wail', p.tier);
+    setMusicMood(3);
+  }
 }
 export function sxFirePressed(inp: Input): boolean { return inp.fire && !wasFire; }
 
@@ -159,6 +253,7 @@ export function sxBonus(g: Game): number { return g.mode === 'win' && g.winWhy =
 // ---------- between games ----------
 
 export function sxEnd(g: Game): void {
+  if (!(g.mode === 'lose' && g.loseWhy === 'haunt')) setMusicMood(0);
   if (g.mode === 'void') return;
   const streak = num('upgrade-kernagh');
   const won = g.mode === 'win';
@@ -215,6 +310,78 @@ export function sxTitleScreen(c: Ctx, time: number): boolean {
     c.fillStyle = z < 0.2 ? '#ffffff' : z < 0.55 ? '#b0b0b0' : '#606060';
     c.fillRect(Math.floor(x), Math.floor(y), s, s);
   }
+  return true;
+}
+
+// Drawn over the play area, under the HUD.
+let wraith: [HTMLCanvasElement, Ctx] | null = null;
+
+export function sxWorld(c: Ctx, g: Game, VW: number): void {
+  const sx = g.sx;
+  if (!sx || !sx.dead) return;
+  const mono = g.player.tier === 0;
+  c.save();
+  c.beginPath(); c.rect(0, 0, VW, SCR_H); c.clip();
+  // The valley after: a little of the colour has gone out of it.
+  c.fillStyle = mono ? 'rgba(0,0,0,0.22)' : 'rgba(10,4,30,0.2)';
+  c.fillRect(0, 0, VW, SCR_H);
+  const gh = g.ghost;
+  if (gh) {
+    const d = Math.hypot(g.player.x - gh.x, g.player.y - gh.y);
+    if (d < 150) { c.fillStyle = `rgba(0,0,0,${((1 - d / 150) * 0.45).toFixed(3)})`; c.fillRect(0, 0, VW, SCR_H); }
+    // Kernagh as he was at whichever year he is passing through, drained.
+    if (!wraith) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 128;
+      wraith = [cv, cv.getContext('2d')!];
+    }
+    const [cv, k] = wraith;
+    k.setTransform(1, 0, 0, 1, 0, 0);
+    k.globalCompositeOperation = 'source-over';
+    k.clearRect(0, 0, 128, 128);
+    k.setTransform(4, 0, 0, 4, 0, 0);
+    k.imageSmoothingEnabled = false;
+    drawLegacyAvatar(k, { ...gh, x: 16, y: 20, stun: 0 }, 0, 0);
+    k.setTransform(1, 0, 0, 1, 0, 0);
+    k.globalCompositeOperation = 'source-atop';
+    k.fillStyle = mono ? 'rgba(255,255,255,0.8)' : 'rgba(170,255,225,0.62)';
+    k.fillRect(0, 0, 128, 128);
+    const flick = gh.stun > 0 ? (Math.floor(g.time * 20) % 2 ? 0.75 : 0.15) : 0.5 + Math.sin(g.time * 4.3) * 0.16;
+    const q = gh.tier <= 1 ? 4 : 1;   // the old years move on a coarse grid
+    const x = Math.round((gh.x - g.camX) / q) * q - 16;
+    const y = Math.round((gh.y - g.camY) / q) * q - 20 - 2 + Math.sin(g.time * 2.1) * 1.5;
+    const keep = c.imageSmoothingEnabled;
+    c.imageSmoothingEnabled = gh.tier >= 7;
+    c.globalAlpha = flick * 0.35;
+    c.drawImage(cv, x - (gh.facing === 3 ? 2 : gh.facing === 2 ? -2 : 0), y + 1, 32, 32);   // a trailing after-image
+    c.globalAlpha = flick;
+    c.drawImage(cv, x, y, 32, 32);
+    c.imageSmoothingEnabled = keep;
+  }
+  c.restore();
+  c.globalAlpha = 1;
+}
+
+// The ending nobody is congratulated for. True when it drew the screen.
+export function sxEndScreen(c: Ctx, g: Game, time: number, VW: number): boolean {
+  if (g.mode !== 'lose' || g.loseWhy !== 'haunt') return false;
+  const H = CANVAS_H;
+  const bg = c.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#000000'); bg.addColorStop(1, '#03101c');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, VW, H);
+  // Seen from below the surface: slow air, going up without you.
+  for (let i = 0; i < 26; i++) {
+    const hx = Math.abs(Math.sin(i * 127.1) * 43758.5453) % 1, hy = Math.abs(Math.sin(i * 311.7) * 24634.6345) % 1;
+    const y = H - ((hy * H + time * (3 + (i % 5) * 1.6)) % (H + 8));
+    c.fillStyle = i % 4 === 0 ? '#2c5a66' : '#173640';
+    c.fillRect(Math.floor(hx * VW + Math.sin(time * 0.7 + i) * 3), Math.floor(y), i % 6 === 0 ? 2 : 1, i % 6 === 0 ? 2 : 1);
+  }
+  const pale = '#8fb8b4', dim = '#4e6e70';
+  mid(c, 'HE FOUND YOU', 36, pale, VW, 2);
+  mid(c, 'KERNAGH ONLY EVER WANTED TO UPGRADE', 62, dim, VW);
+  mid(c, 'NOW NEITHER OF YOU WILL', 73, dim, VW);
+  mid(c, 'THE RIVER KEEPS YOU BOTH', 84, pale, VW);
   return true;
 }
 

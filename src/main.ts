@@ -5,7 +5,7 @@ import { newGame, update, msg, finalScore } from './game';
 import { render } from './render';
 import { initAudio, setTitleMode, setMusicTier } from './audio';
 import { qualifies, addScore, cycleMapFilter } from './hiscores';
-import { sxEnd, sxKey, sxOpening } from './secrets';
+import { sxEnd, sxKey, sxOpening, HAUNT_CFG } from './secrets';
 import { bumpVisit, visitCount, EVO_RATES, saveDamage, resetWorldState } from './evolve';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -135,6 +135,7 @@ let lastFrameAt = performance.now();
 (window as unknown as { __push: typeof PUSH_CFG }).__push = PUSH_CFG;
 // Combat-scarring knobs (ignite/crack chances, between-game weathering).
 (window as unknown as { __dmg: typeof DMG_CFG }).__dmg = DMG_CFG;
+(window as unknown as { __haunt: typeof HAUNT_CFG }).__haunt = HAUNT_CFG;
 // Valley-evolution handles: read/set a map's visit count, tweak CA rates.
 (window as unknown as { __evo: object }).__evo = {
   visits: (m = 'GLEN') => visitCount(m),

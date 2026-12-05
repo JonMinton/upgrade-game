@@ -355,6 +355,13 @@ increasingly rich stereo samples as he pulls ahead.
   keep their nature; it will never settle on a shrine, altar or base sigil.
   Weathered-in pushstones can thus be relocated to a useful bank — at
   considerable effort.
+- **...and shoved (2026-12-05).** FIRE plus the direction directly *into* an
+  adjacent stone shoves it a tile at a time, at the same trudge and under
+  the same ground rules as hauling; a stone with nowhere to go is not
+  shoved, and FIRE fires as usual. A pushstone at the water's edge still
+  fords by the plain sustained lean. Kernagh, while frozen solid by the
+  icewand, can be shoved the same way: he slides ahead of the shover until
+  he thaws.
 - **The Void.** The arena border is only trees, and trees burn. If a border
   stump decays to earth between games, the world has a hole in it; stepping
   onto the outermost tile ring ends the game with the `void` screen: *you

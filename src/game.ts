@@ -7,7 +7,7 @@ import {
   DX4, DY4, TIERS, tierViewW,
 } from './defs';
 import {
-  sxInit, sxUpdate, sxWell, sxParry, sxBolt, sxDerez, sxRitual, sxBonus, sxDawdle, sxFirePressed,
+  sxInit, sxUpdate, sxWell, sxParry, sxBolt, sxDerez, sxRitual, sxBonus, sxDawdle, sxFirePressed, sxSink,
 } from './secrets';
 import { glenTiles, worldFromTiles, moveEnt, solidTile, blocksBolt, tileAt, pushSlide } from './map';
 import { ruleGenTiles } from './rulegen';
@@ -342,6 +342,61 @@ function tierName(t: number): string {
   return TIERS[t].name;
 }
 
+// --- Shoving: FIRE held plus the single direction pointing directly INTO
+// something that can give. Two things can: a draggable stone on the next
+// tile (it grinds forward a tile at a time, onto plain ground only), and
+// Kernagh while he is frozen solid (he slides ahead of the shover like a
+// block of ice). Returns the walk-speed factor of the effort, or 0 when
+// there is nothing ahead to shove — in which case FIRE just fires.
+function shoveAhead(g: Game, ddx: number, ddy: number, dt: number): number {
+  const p = g.player, r = g.rival;
+  const grind = (): void => {
+    const before = g.shoveT ?? 0;
+    g.shoveT = before + dt;
+    if (Math.floor(before / 0.45) !== Math.floor(g.shoveT / 0.45)) sfx('push', p.tier, 0.7);
+  };
+  // A frozen wizard dead ahead, square-on.
+  const along = (r.x - p.x) * ddx + (r.y - p.y) * ddy;
+  const across = Math.abs((r.x - p.x) * ddy + (r.y - p.y) * ddx);
+  if (r.stun > 0.6 && along > 0 && along <= 13 && across <= 5) {
+    const f = PUSH_CFG.dragFactorStone, step = SPEED * f * dt;
+    if (moveEnt(g.world, r, ddx * step, ddy * step) > 0) {
+      grind();
+    } else {
+      const wx = Math.floor((r.x + ddx * 5) / TILE), wy = Math.floor((r.y + ddy * 5) / TILE);
+      if (tileAt(g.world, wx, wy) === Tl.WATER) sxSink(g, wx, wy);
+    }
+    return f;
+  }
+  // A stone on the tile ahead, with the wizard's shoulder actually against it.
+  const ptx = Math.floor(p.x / TILE), pty = Math.floor(p.y / TILE);
+  const stx = ptx + ddx, sty = pty + ddy;
+  const t = tileAt(g.world, stx, sty);
+  if (!DRAGGABLE.has(t)) return 0;
+  const ntx = stx + ddx, nty = sty + ddy;
+  const nt = tileAt(g.world, ntx, nty);
+  const plain = nt === Tl.GRASS || nt === Tl.PATH || nt === Tl.DIRT || nt === Tl.REED;
+  const onRival = Math.floor(r.x / TILE) === ntx && Math.floor(r.y / TILE) === nty;
+  if (!plain || onRival) return 0;
+  const f = t === Tl.PUSH ? PUSH_CFG.dragFactor : PUSH_CFG.dragFactorStone;
+  const gap = ddx > 0 ? stx * TILE - p.x : ddx < 0 ? p.x - (stx + 1) * TILE
+    : ddy > 0 ? sty * TILE - p.y : p.y - (sty + 1) * TILE;
+  if (gap > 4.5) { g.shoveT = 0; return f; }   // still closing the last pixels
+  if (!g.drag || g.drag.tx !== stx || g.drag.ty !== sty) {
+    g.drag = { tx: stx, ty: sty, t, under: Tl.DIRT };
+  }
+  g.shoveT = (g.shoveT ?? 0) + dt;
+  if (g.shoveT >= PUSH_CFG.shoveSecs * PUSH_CFG.dragFactorStone / f) {
+    const T = g.world.tiles;
+    T[sty * WORLD_TW + stx] = g.drag.under === Tl.GRASS ? Tl.DIRT : g.drag.under;
+    T[nty * WORLD_TW + ntx] = t;
+    g.drag = { tx: ntx, ty: nty, t, under: nt };
+    g.shoveT = 0;
+    sfx('push', p.tier);
+  }
+  return f;
+}
+
 export function update(g: Game, inp: Input, dt: number): void {
   if (g.mode !== 'play') return;
   g.time += dt;
@@ -351,6 +406,7 @@ export function update(g: Game, inp: Input, dt: number): void {
   // directly away from an adjacent draggable stone. Claimed before movement
   // (hauling slows the walk) and before firing (both hands are on the stone).
   let dragStone = -1, dragDx = 0, dragDy = 0;
+  let shove = 0;   // walk-speed factor while shoving something ahead (0 = not shoving)
   if (inp.fire && p.stun <= 0) {
     const ddx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
     const ddy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
@@ -365,15 +421,18 @@ export function update(g: Game, inp: Input, dt: number): void {
           // it leaves the bare socket every heaved stone leaves.
           g.drag = { tx: stx, ty: sty, t, under: Tl.DIRT };
         }
+      } else {
+        shove = shoveAhead(g, ddx, ddy, dt);
       }
     }
   }
+  if (!shove) g.shoveT = 0;
 
   // --- Player movement (locked while frozen/staggered)
   let dx = p.stun > 0 ? 0 : (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   let dy = p.stun > 0 ? 0 : (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
   if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
-  const spd = dragStone < 0 ? SPEED
+  const spd = shove ? SPEED * shove : dragStone < 0 ? SPEED
     : SPEED * (dragStone === Tl.PUSH ? PUSH_CFG.dragFactor : PUSH_CFG.dragFactorStone);
   if (dx || dy) {
     const m = moveEnt(g.world, p, dx * spd * dt, dy * spd * dt, r);
@@ -382,7 +441,7 @@ export function update(g: Game, inp: Input, dt: number): void {
     p.facing = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 2 : 3) : (dy < 0 ? 1 : 0);
     if (p.stepAcc > 11) { p.stepAcc = 0; sfx('step', p.tier, 1); }
   }
-  if (inp.fire && p.cool <= 0 && p.stun <= 0 && dragStone < 0) {
+  if (inp.fire && p.cool <= 0 && p.stun <= 0 && dragStone < 0 && !shove) {
     if (sxFirePressed(inp) && sxWell(g)) { /* the well answered */ }
     else if (inSafe(g.world, p.x, p.y)) { sfx('deny', p.tier, 0.7); p.cool = 0.4; }
     else { const v = FACING_VECS[p.facing]; fire(g, p, v[0], v[1]); }
@@ -447,7 +506,7 @@ export function update(g: Game, inp: Input, dt: number): void {
   {
     const pdx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
     const pdy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
-    if (p.stun <= 0 && (pdx === 0) !== (pdy === 0)) {
+    if (p.stun <= 0 && !shove && (pdx === 0) !== (pdy === 0)) {
       const ptx = Math.floor(p.x / TILE) + pdx, pty = Math.floor(p.y / TILE) + pdy;
       if (tileAt(g.world, ptx, pty) === Tl.PUSH && pushSlide(g.world, ptx, pty, pdx, pdy)) {
         pushing = true;
